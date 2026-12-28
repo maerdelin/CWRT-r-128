@@ -238,6 +238,37 @@ jobs:
           echo "iStore config OK."
           echo "========================================="
 
+          if [[ "${WRT_CONFIG,,}" != *"test"* ]]; then
+            echo "========== FUSE / ZRAM / SAMBA4 CONFIG CHECK =========="
+            for OPTION in \
+              CONFIG_PACKAGE_kmod-fuse \
+              CONFIG_PACKAGE_libfuse3 \
+              CONFIG_PACKAGE_fuse3-utils \
+              CONFIG_PACKAGE_fuse-utils \
+              CONFIG_KERNEL_SWAP \
+              CONFIG_PACKAGE_kmod-zram \
+              CONFIG_PACKAGE_zram-swap \
+              CONFIG_PACKAGE_kmod-lib-lzo \
+              CONFIG_BUSYBOX_CONFIG_MKSWAP \
+              CONFIG_BUSYBOX_CONFIG_SWAPON \
+              CONFIG_BUSYBOX_CONFIG_SWAPOFF \
+              CONFIG_PACKAGE_samba4-server \
+              CONFIG_PACKAGE_samba4-libs \
+              CONFIG_PACKAGE_luci-app-samba4 \
+              CONFIG_PACKAGE_luci-i18n-samba4-zh-cn
+            do
+              if ! grep -qx "${OPTION}=y" .config; then
+                echo "ERROR: ${OPTION} is not built into the firmware!"
+                exit 1
+              fi
+              echo "${OPTION}=y"
+            done
+            grep -m 1 '^CONFIG_PACKAGE_samba4-server=y$' .config
+            grep -m 1 'PKG_VERSION:=' feeds/packages/net/samba4/Makefile
+            echo "FUSE / ZRAM / SAMBA4 config OK."
+            echo "========================================================"
+          fi
+
           make clean -j$(nproc)
 
       - name: Download Packages
@@ -253,6 +284,51 @@ jobs:
           cd ./wrt/
 
           make -j$(nproc) || make -j1 V=s
+
+      - name: Verify FUSE, ZRAM and Samba4
+        if: env.WRT_TEST != 'true' && !contains(inputs.WRT_CONFIG, 'TEST')
+        run: |
+          set -euo pipefail
+          cd ./wrt/
+
+          echo "========== Firmware manifest =========="
+          MANIFEST=$(find ./bin/targets/ -type f -name "*.manifest" -print -quit)
+          test -s "$MANIFEST"
+          echo "$MANIFEST"
+          for PKG in kmod-fuse libfuse3 fuse3-utils fuse-utils kmod-zram zram-swap \
+            samba4-server samba4-libs luci-app-samba4 luci-i18n-samba4-zh-cn; do
+            grep -E "^${PKG} " "$MANIFEST" || { echo "ERROR: $PKG missing from firmware"; exit 1; }
+          done
+
+          echo "========== Device rootfs =========="
+          # Per-device rootfs (CONFIG_TARGET_PER_DEVICE_ROOTFS), else the common one.
+          ROOT=$(find ./build_dir/ -type d -name 'target-dir-*' -prune -print -quit)
+          if [ -z "$ROOT" ]; then
+            ROOT=$(find ./build_dir/ -mindepth 2 -maxdepth 2 -type d -name 'root-*' -print -quit)
+          fi
+          test -d "$ROOT"
+          echo "$ROOT"
+          test -x "$ROOT/usr/bin/fusermount3"
+          test -x "$ROOT/usr/bin/fusermount"
+          test -x "$ROOT/sbin/mount.fuse3" || test -x "$ROOT/usr/sbin/mount.fuse3"
+          find "$ROOT/lib/modules" -type f -name 'fuse.ko*' | grep .
+          find "$ROOT/usr/lib" -name 'libfuse3.so*' | grep .
+          find "$ROOT/lib/modules" -type f -name 'zram.ko*' | grep .
+          find "$ROOT/lib/modules" -type f -name 'zsmalloc.ko*' | grep .
+          test -x "$ROOT/etc/init.d/zram"
+          ls -l "$ROOT"/etc/rc.d/S*zram
+          test -x "$ROOT/etc/init.d/samba4"
+          ls -l "$ROOT"/etc/rc.d/S*samba4
+          test -s "$ROOT/usr/share/luci/menu.d/luci-app-samba4.json"
+          find "$ROOT/usr/lib/lua/luci/i18n" -name 'samba4.zh-cn.lmo' | grep .
+
+          KCONFIG=$(find ./build_dir/ -mindepth 4 -maxdepth 4 -type f -path '*/linux-mediatek_filogic/linux-*/.config' -print -quit)
+          test -s "$KCONFIG"
+          grep -x 'CONFIG_SWAP=y' "$KCONFIG"
+          grep -Ex 'CONFIG_ZRAM=(y|m)' "$KCONFIG"
+          grep -Ex 'CONFIG_FUSE_FS=(y|m)' "$KCONFIG"
+
+          echo "FUSE, ZRAM and Samba4 are built into the firmware."
 
       - name: Machine Information
         run: |

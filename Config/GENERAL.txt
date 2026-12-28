@@ -18,7 +18,9 @@ CONFIG_PACKAGE_luci-app-autoreboot=y
 CONFIG_PACKAGE_luci-app-gecoosac=n
 CONFIG_PACKAGE_luci-app-mini-diskmanager=n
 CONFIG_PACKAGE_luci-app-partexp=n
-CONFIG_PACKAGE_luci-app-samba4=n
+CONFIG_PACKAGE_luci-app-samba4=y
+CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
+CONFIG_PACKAGE_samba4-server=y
 CONFIG_PACKAGE_luci-app-upnp=n
 CONFIG_PACKAGE_luci-app-wolplus=n
 
@@ -49,4 +51,13 @@ CONFIG_PACKAGE_luci-app-frps=n
 CONFIG_PACKAGE_luci-app-ddns-go=n
 CONFIG_PACKAGE_luci-app-ttyd=n
 CONFIG_PACKAGE_luci-app-rtp2httpd=n
-CONFIG_PACKAGE_zram-swap=n
+
+# ZRAM 压缩内存交换（原生默认参数）
+CONFIG_PACKAGE_kmod-zram=y
+CONFIG_PACKAGE_zram-swap=y
+
+# FUSE（供 CloudDrive2 等网盘挂载使用）
+CONFIG_PACKAGE_kmod-fuse=y
+CONFIG_PACKAGE_libfuse3=y
+CONFIG_PACKAGE_fuse3-utils=y
+CONFIG_PACKAGE_fuse-utils=y
