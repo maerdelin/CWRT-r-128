@@ -296,9 +296,10 @@ jobs:
           MANIFEST=$(find ./bin/targets/ -type f -name "*.manifest" -print -quit)
           test -s "$MANIFEST"
           echo "$MANIFEST"
+          # Libraries carry their ABI version in the manifest name (libfuse3-3).
           for PKG in kmod-fuse libfuse3 fuse3-utils fuse-utils kmod-zram zram-swap \
             samba4-server samba4-libs luci-app-samba4 luci-i18n-samba4-zh-cn; do
-            grep -E "^${PKG} " "$MANIFEST" || { echo "ERROR: $PKG missing from firmware"; exit 1; }
+            grep -E "^${PKG}(-?[0-9]+)? " "$MANIFEST" || { echo "ERROR: $PKG missing from firmware"; exit 1; }
           done
 
           echo "========== Device rootfs =========="
