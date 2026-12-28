@@ -62,7 +62,8 @@ env:
 jobs:
   core:
     name: ${{inputs.WRT_SOURCE}}
-    runs-on: ubuntu-latest
+    # ubuntu-latest is Ubuntu 26.04 now; its php8.5-fpm breaks apt full-upgrade.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout Projects
         uses: actions/checkout@main
