@@ -61,3 +61,6 @@ CONFIG_PACKAGE_kmod-fuse=y
 CONFIG_PACKAGE_libfuse3=y
 CONFIG_PACKAGE_fuse3-utils=y
 CONFIG_PACKAGE_fuse-utils=y
+
+# LuCI HTTPS（mbedTLS 后端）
+CONFIG_PACKAGE_luci-ssl=y

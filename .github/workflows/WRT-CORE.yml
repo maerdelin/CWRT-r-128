@@ -215,7 +215,25 @@ jobs:
 
           $GITHUB_WORKSPACE/Scripts/Settings.sh
 
+          LUCI_HTTPS_REQUESTED=$(awk '
+            /^CONFIG_PACKAGE_luci-ssl=/ { enabled=($0=="CONFIG_PACKAGE_luci-ssl=y") }
+            /^# CONFIG_PACKAGE_luci-ssl is not set$/ { enabled=0 }
+            END { print enabled ? "y" : "n" }
+          ' .config)
+
           make defconfig -j$(nproc)
+
+          if [ "$LUCI_HTTPS_REQUESTED" = y ]; then
+            echo "========== LUCI HTTPS CONFIG CHECK =========="
+            for PKG in luci-ssl libustream-mbedtls libmbedtls px5g-mbedtls; do
+              grep -Fx "CONFIG_PACKAGE_${PKG}=y" .config
+            done
+            if grep -Eq '^CONFIG_PACKAGE_(libustream-openssl|libustream-wolfssl|luci-ssl-openssl)=y$' .config; then
+              echo "ERROR: conflicting LuCI HTTPS provider selected"
+              exit 1
+            fi
+          fi
+          echo "WRT_LUCI_HTTPS=$LUCI_HTTPS_REQUESTED" >> "$GITHUB_ENV"
 
           echo "========== iStore CONFIG CHECK =========="
 
@@ -302,6 +320,17 @@ jobs:
             grep -E "^${PKG}(-?[0-9]+)? " "$MANIFEST" || { echo "ERROR: $PKG missing from firmware"; exit 1; }
           done
 
+          if [ "$WRT_LUCI_HTTPS" = y ]; then
+            echo "========== LUCI HTTPS MANIFEST CHECK =========="
+            for PKG in luci-ssl libustream-mbedtls libmbedtls px5g-mbedtls; do
+              grep -E "^${PKG}(-?[0-9]+)? " "$MANIFEST"
+            done
+            if grep -Eq '^libustream-(openssl|wolfssl)(-?[0-9]+)? ' "$MANIFEST"; then
+              echo "ERROR: conflicting TLS provider in firmware"
+              exit 1
+            fi
+          fi
+
           echo "========== Device rootfs =========="
           # Per-device rootfs (CONFIG_TARGET_PER_DEVICE_ROOTFS), else the common one.
           ROOT=$(find ./build_dir/ -type d -name 'target-dir-*' -prune -print -quit)
@@ -310,6 +339,12 @@ jobs:
           fi
           test -d "$ROOT"
           echo "$ROOT"
+          if [ "$WRT_LUCI_HTTPS" = y ]; then
+            test -x "$ROOT/usr/sbin/px5g"
+            test -s "$ROOT/lib/libustream-ssl.so"
+            grep -Eq '^[[:space:]]*list[[:space:]]+listen_https[[:space:]]+0\.0\.0\.0:443[[:space:]]*$' "$ROOT/etc/config/uhttpd"
+            grep -Eq '^[[:space:]]*list[[:space:]]+listen_https[[:space:]]+\[::\]:443[[:space:]]*$' "$ROOT/etc/config/uhttpd"
+          fi
           test -x "$ROOT/usr/bin/fusermount3"
           test -x "$ROOT/usr/bin/fusermount"
           test -x "$ROOT/sbin/mount.fuse3" || test -x "$ROOT/usr/sbin/mount.fuse3"

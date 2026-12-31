@@ -44,6 +44,71 @@ if [ -n "$WRT_PACKAGE" ]; then
 	echo -e "$WRT_PACKAGE" >> ./.config
 fi
 
+# LuCI HTTPS: respect the final package selection (including manual overrides).
+# The upstream default ustream OpenSSL package conflicts with mbedTLS.
+python3 <<'PY' || exit 1
+from pathlib import Path
+import re
+
+cfg = Path(".config")
+lines = cfg.read_text().splitlines()
+wanted = None
+for line in lines:
+    if line.startswith("CONFIG_PACKAGE_luci-ssl="):
+        wanted = line.partition("=")[2]
+    elif line == "# CONFIG_PACKAGE_luci-ssl is not set":
+        wanted = "n"
+
+if wanted == "y":
+    target = Path("include/target.mk")
+    data = target.read_text()
+    data, count = re.subn(
+        r"(?m)^([ \t]*)libustream-openssl([ \t]+\\[ \t]*)$",
+        r"\g<1>libustream-mbedtls\g<2>",
+        data,
+    )
+    if count > 1 or len(re.findall(
+        r"(?m)^[ \t]*libustream-mbedtls[ \t]+\\[ \t]*$", data
+    )) != 1:
+        raise SystemExit("ERROR: unexpected default ustream TLS provider")
+
+    # Enable HTTPS on IPv4/IPv6, including source trees where it is already
+    # enabled. Keep HTTP, redirect_https and firewall policy unchanged.
+    uhttpd = Path("package/network/services/uhttpd/files/uhttpd.config")
+    httpd_data = uhttpd.read_text()
+    for address in ("0.0.0.0:443", "[::]:443"):
+        pattern = (
+            r"(?m)^([ \t]*)(?:#[ \t]*)?"
+            r"(list[ \t]+listen_https[ \t]+" + re.escape(address) + r")[ \t]*$"
+        )
+        httpd_data, count = re.subn(pattern, r"\1\2", httpd_data)
+        if count != 1:
+            raise SystemExit("ERROR: unexpected HTTPS listener: " + address)
+
+    # Change only conflicting TLS choices. Keep libopenssl, wpad-openssl
+    # and the MTK hardware crypto options untouched.
+    opts = {
+        "CONFIG_PACKAGE_luci-ssl": "y",
+        "CONFIG_PACKAGE_libustream-mbedtls": "y",
+        "CONFIG_PACKAGE_libmbedtls": "y",
+        "CONFIG_PACKAGE_px5g-mbedtls": "y",
+        "CONFIG_PACKAGE_luci-ssl-openssl": "n",
+        "CONFIG_PACKAGE_libustream-openssl": "n",
+        "CONFIG_PACKAGE_libustream-wolfssl": "n",
+    }
+    filtered = [
+        line for line in lines
+        if not any(line.startswith(key + "=") or
+                   line == "# " + key + " is not set" for key in opts)
+    ]
+    for key, value in opts.items():
+        filtered.append(f"{key}=y" if value == "y" else f"# {key} is not set")
+    target.write_text(data)
+    uhttpd.write_text(httpd_data)
+    cfg.write_text("\n".join(filtered) + "\n")
+    print("LuCI HTTPS (mbedTLS), IPv4/IPv6 port 443 enabled.")
+PY
+
 #无WIFI配置标志
 if [[ "${WRT_CONFIG,,}" == *"wifi"* && "${WRT_CONFIG,,}" == *"no"* ]]; then
 	echo "WRT_WIFI=wifi-no" >> $GITHUB_ENV
